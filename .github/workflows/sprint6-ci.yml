@@ -1,0 +1,71 @@
+name: Sprint 6 CI Gates
+
+on:
+  pull_request:
+    branches: [main, master]
+  push:
+    branches: [main, master]
+
+concurrency:
+  group: sprint6-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sprint6-gates:
+    name: Verify, Simulate, Diff
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    env:
+      CI: true
+      NODE_ENV: test
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build app
+        run: npm run build --if-present
+
+      - name: Create artifact directories
+        run: |
+          mkdir -p /tmp/sim-artifacts
+          mkdir -p /tmp/verify-artifacts
+
+      - name: Gate 1 — Verification harness
+        run: npm run verify
+
+      - name: Gate 2 — Healthy system smoke
+        run: node sim/runSimulation.js --scenario healthySystem --seed 1001
+
+      - name: Gate 3 — Determinism
+        run: npm run sim:determinism
+
+      - name: Gate 4 — Retry storm behavior
+        run: node sim/runSimulation.js --scenario retryStorm --seed 2001
+
+      - name: Gate 5 — Full scenario pack
+        run: npm run sim:all
+
+      - name: Gate 6 — Baseline diff
+        run: npm run baseline:diff
+
+      - name: Upload verification artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sprint6-verification-artifacts
+          path: |
+            /tmp/verify-artifacts
+            /tmp/sim-artifacts
+          if-no-files-found: warn
+          retention-days: 14
